@@ -45,4 +45,12 @@ function saveCharacter(){let n=charName.value.trim(),f=charFace.value.trim(),c=c
 function storyboard(){let t=movieTitle.value.trim(),i=movieIdea.value.trim();if(!t||!i)return alert('Isi judul dan ide cerita.');let n=Number(sceneCount.value),parts=['HOOK / PEMBUKA','PENGENALAN','KONFLIK MULAI','KONFLIK MEMUNCAK','KLIMAKS','PENYELESAIAN','EPILOG','PENUTUP'];let out=`${t.toUpperCase()}\nNuansa: ${movieMood.value}\n\nSINOPSIS:\n${i}\n\nSTORYBOARD AWAL:\n`;for(let x=0;x<n;x++)out+=`\nADEGAN ${x+1} — ${parts[Math.min(x,parts.length-1)]}\nVisual: Kembangkan bagian cerita yang sesuai dengan tahap ini.\nKamera: ${x===0?'Wide establishing shot':x===n-1?'Slow cinematic pull back':'Medium shot dengan gerakan kamera halus'}\nAudio: Musik dan efek suara mengikuti emosi adegan.\n`;show('movieResult',out)}
 function voicePreview(){let t=voiceText.value.trim();if(!t)return alert('Masukkan naskah terlebih dahulu.');show('voiceResult',`NASKAH SIAP TTS\nBahasa: ${voiceLang.value}\nGaya: ${voiceMood.value}\n\n${t}\n\nCatatan pengarahan: Baca dengan artikulasi jelas, tempo alami, dan jeda pada tanda baca.`)}
 </script>
+
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
+
+<polli-connect
+  app-key="pk_TOXEne2zp2HUJn09"
+  budget="5"
+  expiry="7">
+</polli-connect>
 </body></html>
