@@ -49,71 +49,199 @@ Karakter 3: ..."></textarea><button class="btn" onclick="makeBrief('img')">Buat 
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('hidden',p.id!==b.dataset.tab));}));
 function show(id,text){let e=document.getElementById(id);e.textContent=text;e.classList.remove('hidden')}
 
+
 async function makeBrief(type){
-  if(type==='img'){
-    let p=document.getElementById('imgPrompt').value.trim();
-    if(!p)return alert('Isi deskripsi gambar terlebih dahulu.');
+  if(type === 'img'){
+    let p = document.getElementById('imgPrompt').value.trim();
+    if(!p) return alert('Isi deskripsi gambar terlebih dahulu.');
 
-    const result=document.getElementById('imgResult');
-    const connect=document.querySelector('polli-connect');
-    const key=connect?.apiKey;
+    const result = document.getElementById('imgResult');
+    const connect = document.querySelector('polli-connect');
+    const key = connect?.apiKey;
 
-    if(!key)return alert('Hubungkan akun Pollinations terlebih dahulu.');
+    if(!key) return alert('Hubungkan akun Pollinations terlebih dahulu.');
 
-    let ratio=document.getElementById('imgRatio').value;
-    let style=document.getElementById('imgStyle').value;
+    const ratio = document.getElementById('imgRatio').value;
+    const style = document.getElementById('imgStyle').value;
+    const notes = document.getElementById('imgCharacterNotes').value.trim();
+    const input = document.getElementById('imgReferences');
+    const files = Array.from(input.files || []);
 
-    let width=1024,height=1024;
-    if(ratio.includes('9:16')){width=768;height=1344}
-    if(ratio.includes('16:9')){width=1344;height=768}
+    if(files.length > 3){
+      return alert('Maksimal 3 gambar referensi.');
+    }
 
-    let prompt=p+', '+style+', highly detailed, cinematic lighting';
+    const ratioText = ratio.includes('9:16')
+      ? '9:16 vertical portrait'
+      : ratio.includes('16:9')
+      ? '16:9 horizontal landscape'
+      : '1:1 square';
 
-    result.textContent='Sedang membuat gambar AI...';
+    result.textContent = 'Sedang menyusun dan menerjemahkan prompt...';
     result.classList.remove('hidden');
 
     try{
-      let url='https://gen.pollinations.ai/image/'+
-        encodeURIComponent(prompt)+
-        '?model=black-forest-labs/flux.1-schnell'+
-        '&width='+width+'&height='+height;
+      // TAHAP 1: MENYUSUN PROMPT BAHASA INGGRIS
 
-      let response=await fetch(url,{
-        headers:{Authorization:'Bearer '+key}
-      });
+      const translationResponse = await fetch(
+        'https://gen.pollinations.ai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer ' + key,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'openai/gpt-5.4-nano',
+            messages: [
+              {
+                role: 'system',
+                content: 'You are an expert image prompt engineer. Convert the users Indonesian image request into a precise English image-generation prompt. Preserve every requested detail. Do not remove, shorten, or invent requirements. Clearly specify exact character count, each characters appearance, clothing, position, action, environment, camera angle and composition. Give priority to explicit user instructions. Return only the final English prompt.'
+              },
+              {
+                role: 'user',
+                content:
+                  'IMAGE DESCRIPTION:\n' + p +
+                  '\nCHARACTER IDENTITIES:\n' + (notes || 'Not specified') +
+                  '\nVISUAL STYLE: ' + style +
+                  '\nASPECT RATIO: ' + ratioText +
+                  '\n\nPreserve all requirements. Do not omit any requested detail.'
+              }
+            ]
+          })
+        }
+      );
 
-      if(!response.ok)throw new Error('Gagal membuat gambar. Periksa saldo dan izin akun.');
+      if(!translationResponse.ok){
+        throw new Error('Gagal menyusun prompt. Periksa izin model teks dan saldo.');
+      }
 
-      let blob=await response.blob();
-      let imageURL=URL.createObjectURL(blob);
+      const translationData = await translationResponse.json();
+      const englishPrompt =
+        translationData.choices?.[0]?.message?.content?.trim();
 
-      result.innerHTML='';
+      if(!englishPrompt){
+        throw new Error('Hasil penyusunan prompt kosong.');
+      }
 
-      let img=document.createElement('img');
-      img.src=imageURL;
-      img.style.width='100%';
-      img.style.borderRadius='12px';
-      img.alt='Hasil gambar Reyn AI Studio';
+      // TAHAP 2: MENYUSUN INSTRUKSI GAMBAR
 
-      let download=document.createElement('a');
-      download.href=imageURL;
-      download.download='reyn-ai-image.png';
-      download.textContent='Unduh Gambar';
-      download.style.display='block';
-      download.style.marginTop='12px';
+      const finalPrompt =
+        'Create a highly detailed cinematic image. ' +
+        'STRICTLY FOLLOW THE USER REQUIREMENTS. ' +
+        'Do not omit or replace requested objects or characters. ' +
+        'Preserve the exact requested number of main characters. ' +
+        'Do not merge different character identities. ' +
+        'Keep each characters clothing, face, hairstyle and accessories distinct. ' +
+        'Use uploaded images as character identity references in upload order. ' +
+        'Respect the requested positions, actions, environment and camera composition. ' +
+        'Visual style: ' + style + '. ' +
+        'Aspect ratio: ' + ratioText + '. ' +
+        'Avoid adding unrequested people or objects. ' +
+        'USER REQUIREMENTS:\n' + englishPrompt;
+
+      // TAHAP 3: GENERASI ATAU EDIT GAMBAR
+
+      result.textContent = files.length
+        ? 'Sedang membuat gambar dengan referensi karakter...'
+        : 'Sedang membuat gambar berdasarkan prompt...';
+
+      let response;
+
+      if(files.length > 0){
+        const form = new FormData();
+
+        files.forEach(file => {
+          form.append('image', file, file.name);
+        });
+
+        form.append('prompt', finalPrompt);
+        form.append('model', 'google/gemini-2.5-flash-image');
+        form.append('response_format', 'b64_json');
+
+        response = await fetch(
+          'https://gen.pollinations.ai/v1/images/edits',
+          {
+            method: 'POST',
+            headers: {
+              'Authorization': 'Bearer ' + key
+            },
+            body: form
+          }
+        );
+
+      }else{
+        response = await fetch(
+          'https://gen.pollinations.ai/v1/images/generations',
+          {
+            method: 'POST',
+            headers: {
+              'Authorization': 'Bearer ' + key,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              model: 'google/gemini-2.5-flash-image',
+              prompt: finalPrompt,
+              response_format: 'b64_json'
+            })
+          }
+        );
+      }
+
+      const data = await response.json();
+
+      if(!response.ok){
+        throw new Error(
+          data.error?.message ||
+          'Gagal membuat gambar. Periksa izin model dan saldo.'
+        );
+      }
+
+      const imageData = data.data?.[0];
+
+      if(!imageData){
+        throw new Error('Server tidak mengirim hasil gambar.');
+      }
+
+      let imageURL;
+
+      if(imageData.url){
+        imageURL = imageData.url;
+      }else if(imageData.b64_json){
+        imageURL = 'data:image/png;base64,' + imageData.b64_json;
+      }else{
+        throw new Error('Format hasil gambar tidak dikenali.');
+      }
+
+      // TAHAP 4: MENAMPILKAN HASIL
+
+      result.innerHTML = '';
+
+      const img = document.createElement('img');
+      img.src = imageURL;
+      img.style.width = '100%';
+      img.style.borderRadius = '12px';
+      img.alt = 'Hasil gambar Reyn AI Studio';
+
+      const download = document.createElement('a');
+      download.href = imageURL;
+      download.download = 'reyn-ai-image.png';
+      download.textContent = 'Unduh Gambar';
+      download.style.display = 'block';
+      download.style.marginTop = '12px';
 
       result.appendChild(img);
       result.appendChild(download);
 
     }catch(error){
-      result.textContent='Terjadi kesalahan: '+error.message;
+      result.textContent = 'Terjadi kesalahan: ' + error.message;
     }
 
   }else{
-    let p=vidPrompt.value.trim();
-    if(!p)return alert('Isi instruksi gerakan terlebih dahulu.');
+    let p = vidPrompt.value.trim();
+    if(!p) return alert('Isi instruksi gerakan terlebih dahulu.');
 
-    show('vidResult',`VIDEO PROMPT
+    show('vidResult', `VIDEO PROMPT
 ${p}
 
 Camera movement: ${camera.value}
